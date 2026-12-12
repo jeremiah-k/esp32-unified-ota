@@ -22,9 +22,16 @@ The is an AI-fueled fever dream mash-up of the the WiFi and BLE OTA updaters for
 ### 2. Transport Layers
 
 #### A. WiFi (TCP)
-*   **Discovery:** The device listens for UDP broadcasts on port `3232`. It responds with its device name and version.
-*   **Connection:** The Client initiates a TCP connection to the device IP on port `3232`.
-*   **Flow:** Synchronous. The client sends a packet and waits for a response (or TCP ACK).
+
+While waiting for a TCP client, the loader broadcasts its device name and
+loader version to UDP port `3232` about once a second. Listen for a datagram
+such as `Meshtastic_ABCD 1.0.1` on the same local network.
+
+The loader uses DHCP. A node with a static application address can appear
+at a different address during the update. Use the datagram's source address
+as a candidate. Confirm the intended device before connecting to TCP port
+`3232`. The broadcast is unauthenticated. If broadcasts are filtered, check
+the DHCP lease for the node's WiFi MAC address.
 
 #### B. Bluetooth Low Energy (BLE)
 *   **Service UUID:** `4FAFC201-1FB5-459E-8FCC-C5C9C331914B`
@@ -42,8 +49,8 @@ The is an AI-fueled fever dream mash-up of the the WiFi and BLE OTA updaters for
 #### Phase 1: Connection & Version Check
 1.  **Client** connects (TCP) or Subscribes to TX Characteristic (BLE).
 2.  **Client** sends: `VERSION\n`
-3.  **Device** responds: `OK <hw_ver> <fw_ver> <reboot_count> <git_hash>\n`
-    *   *Example:* `OK 1 1.0.0 45 v1.2-5-g8a2b3c`
+3.  **Device** responds: `OK <hw_vendor> <fw_ver> <reboot_count> v<loader_version>\n`
+    *   *Example:* `OK 0 2.8.3.65961e2 4 v1.0.1`
 
 #### Phase 2: The Handshake (Start OTA)
 1.  **Client** sends: `OTA <size_in_bytes> <sha256_hex_string>\n`
@@ -66,9 +73,13 @@ Once the `OK\n` is received after the OTA command, the device enters `STATE_DOWN
 2.  **Loop** until all bytes are sent:
     *   **Client** sends binary chunk.
     *   **Device** writes chunk to OTA partition and updates running SHA-256 calculation.
-    *   **(BLE ONLY) Device** sends: `ACK` via notification.
-    *   **(BLE ONLY) Client** waits for `ACK` before sending next chunk.
-    *   **(WiFi)** Standard TCP flow control applies; no application-level ACK is sent per chunk.
+    *   The loader sends `ACK\n` after processing a non-final chunk on either
+        transport. The final chunk starts verification.
+
+On BLE, wait for the acknowledgment notification before sending the next
+chunk. On WiFi, TCP can split or combine client writes. Read responses as
+newline-delimited lines and handle any queued `ACK` lines while waiting for
+the final `OK` or `ERR`. An `ACK` alone does not confirm a successful update.
 
 #### Phase 4: Finalization & Verification
 1.  **Device** detects that `total_received_bytes == size_in_bytes`.
