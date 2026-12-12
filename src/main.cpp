@@ -54,7 +54,6 @@ extern "C" void app_main(void) {
     if (config.method == OTA_WIFI) {
         #ifdef USE_WIFI_OTA
         INFO("Mode: WiFi OTA");
-        INFO("Connecting to SSID: %s", config.ssid);
         wifi_connect(&config);
         start_network_ota_process(&config);
         INFO("Marking NVRAM as updated.");
